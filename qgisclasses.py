@@ -1131,11 +1131,14 @@ class ALKISOwnerInfo(QgsMapTool):
                 qDebug("Flurstück {} nicht gefunden.".format(flsnr))
                 return None
 
-            rows = db.executeSql("SELECT max(to_timestamp(datadate, 'YYYY-MM-DDTHH:MI:SSZ')) FROM alkis_importe")
-            if len(rows) == 1 and rows[0][0] is not None and rows[0][0] != NULL:
-                res['datum'] = 'Stand: ' + QLocale.system().toString(rows[0][0], "d. MMMM yyyy")
-            else:
-                res['datum'] = QLocale.system().toString(QDate.currentDate(), "d. MMMM yyyy")
+            res['datum'] = QLocale.system().toString(QDate.currentDate(), "d. MMMM yyyy")
+
+            try:
+                rows = db.executeSql("SELECT max(to_timestamp(datadate, 'YYYY-MM-DDTHH:MI:SSZ')) FROM alkis_importe")
+                if len(rows) == 1 and rows[0][0] is not None and rows[0][0] != NULL:
+                    res['datum'] = 'Stand: ' + QLocale.system().toString(rows[0][0], "d. MMMM yyyy")
+            except QgsProviderConnectionException:
+                pass
 
             res['hist'] = 0
 
