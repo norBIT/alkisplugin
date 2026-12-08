@@ -157,20 +157,20 @@ class ALKISConf(QDialog, ConfBase):
 
         rows = db.executeSql(f"SELECT 1 FROM information_schema.tables WHERE table_schema={quote(self.plugin.settings.schema)} AND table_name='po_modelle'")  # nosec: B608
         if len(rows) > 0:
-            sql = "SELECT modell,n FROM po_modelle WHERE modell IS NOT NULL ORDER BY n DESC"
+            sql = f"SELECT modell,n FROM {self.plugin.quotedschema()}.po_modelle WHERE modell IS NOT NULL ORDER BY n DESC"  # nosec: B608
         else:
-            sql = """
+            sql = f"""
 SELECT modell,count(*)
 FROM (
-SELECT unnest(modell) AS modell FROM po_points   UNION ALL
-SELECT unnest(modell) AS modell FROM po_lines    UNION ALL
-SELECT unnest(modell) AS modell FROM po_polygons UNION ALL
-SELECT unnest(modell) AS modell FROM po_labels
+SELECT unnest(modell) AS modell FROM {self.plugin.quotedschema()}.po_points   UNION ALL
+SELECT unnest(modell) AS modell FROM {self.plugin.quotedschema()}.po_lines    UNION ALL
+SELECT unnest(modell) AS modell FROM {self.plugin.quotedschema()}.po_polygons UNION ALL
+SELECT unnest(modell) AS modell FROM {self.plugin.quotedschema()}.po_labels
 ) AS foo
 WHERE modell IS NOT NULL
 GROUP BY modell
 ORDER BY count(*) DESC
-"""
+"""  # nosec: B608
 
         try:
             res = {}
@@ -195,7 +195,7 @@ ORDER BY count(*) DESC
             self.twModellarten.setRowCount(0)
 
         try:
-            for k, n in db.executeSql("SELECT id,name FROM alkis_signaturkataloge"):
+            for k, n in db.executeSql(f"SELECT id,name FROM {self.plugin.quotedschema()}.alkis_signaturkataloge"):  # nosec: B608
                 self.cbxSignaturkatalog.addItem(n, k)
             self.cbxSignaturkatalog.setEnabled(True)
         except QgsProviderConnectionException:
@@ -386,7 +386,8 @@ class ALKISPointInfo(QgsMapTool):
             )
 
             if len(fs) == 0:
-                QMessageBox.information(None, "Fehler", "Kein Flurstück gefunden.")
+                with OverrideCursor(Qt.CursorShape.ArrowCursor):
+                    QMessageBox.information(None, "Fehler", "Kein Flurstück gefunden.")
                 return
 
             try:
@@ -490,7 +491,8 @@ class ALKISPolygonInfo(QgsMapTool):
                 )
 
                 if len(fs) == 0:
-                    QMessageBox.information(None, "Fehler", "Keine Flurstücke gefunden.")
+                    with OverrideCursor(Qt.CursorShape.ArrowCursor):
+                        QMessageBox.information(None, "Fehler", "Keine Flurstücke gefunden.")
                     return
 
                 gmlids = []
@@ -540,7 +542,7 @@ class ALKISSearch(QDialog, ALKISSearchBase):
         removeOwner = True
 
         try:
-            rows = db.executeSql("SELECT has_table_privilege('eigner', 'SELECT')")
+            rows = db.executeSql(f"SELECT has_table_privilege('{self.plugin.quotedschema()}.eigner', 'SELECT')")
             removeOwner = not (len(rows) == 1 and rows[0][0])
         except QgsProviderConnectionException:
             pass
@@ -615,25 +617,26 @@ class ALKISSearch(QDialog, ALKISSearchBase):
         for cbx, sql, val in [
             [
                 self.cbxGemarkung,
-                "SELECT {0} FROM gema_shl a LEFT OUTER JOIN gem_shl b USING (gemshl){1} GROUP BY {0} ORDER BY {0}".format(  # nosec: B608
+                "SELECT {0} FROM {1}.gema_shl a LEFT OUTER JOIN {1}.gem_shl b USING (gemshl){2} GROUP BY {0} ORDER BY {0}".format(  # nosec: B608
                     "a.gemashl,a.gemarkung||' ('||a.gemashl||coalesce(', '||b.gemname,'')||')'",
-                    " JOIN flurst c USING (gemashl){0}".format(where) if where != "" else " WHERE EXISTS (SELECT 1 FROM flurst f WHERE f.gemashl=a.gemashl)"
+                    self.plugin.quotedschema(),
+                    f" JOIN {self.plugin.quotedschema()}.flurst c USING (gemashl){where}" if where != "" else f" WHERE EXISTS (SELECT 1 FROM {self.plugin.quotedschema()}.flurst f WHERE f.gemashl=a.gemashl)"  # nosec: B608
                 ),
                 g,
             ],
             [
                 self.cbxFlur,
-                "SELECT {0} FROM flurst{1} GROUP BY {0} ORDER BY {0}".format("flr", where),  # nosec: B608
+                "SELECT {0} FROM {1}.flurst{2} GROUP BY {0} ORDER BY {0}".format("flr", self.plugin.quotedschema(), where),  # nosec: B608
                 f,
             ],
             [
                 self.cbxFSZ,
-                "SELECT {0} FROM flurst{1} GROUP BY {0} ORDER BY {0}".format("split_part(flsnrk,'/',1)", where),  # nosec: B608
+                "SELECT {0} FROM {1}.flurst{2} GROUP BY {0} ORDER BY {0}".format("split_part(flsnrk,'/',1)", self.plugin.quotedschema(), where),  # nosec: B608
                 z,
             ],
             [
                 self.cbxFSN,
-                "SELECT {0} FROM flurst{1} GROUP BY {0} ORDER BY {0}".format("split_part(flsnrk,'/',2)", where),  # nosec: B608
+                "SELECT {0} FROM {1}.flurst{2} GROUP BY {0} ORDER BY {0}".format("split_part(flsnrk,'/',2)", self.plugin.quotedschema(), where),  # nosec: B608
                 n,
             ],
         ]:
@@ -655,7 +658,7 @@ class ALKISSearch(QDialog, ALKISSearchBase):
             return
 
         try:
-            rows = self.db.executeSql("SELECT count(*) FROM flurst{}".format(where))  # nosec: B608
+            rows = self.db.executeSql(f"SELECT count(*) FROM {self.plugin.quotedschema()}.flurst{where}")  # nosec: B608
             hits = rows[0][0]
         except (QgsProviderConnectionException, IndexError):
             hits = 0
@@ -680,23 +683,26 @@ class ALKISSearch(QDialog, ALKISSearchBase):
                 for name, keys in self.db.executeSql(
                     "SELECT bezeichnung, schluesselgesamt FROM ("  # nosec: B608
                     "SELECT k.bezeichnung || coalesce(', ' || g.bezeichnung,'') || coalesce(' (' || k.kennung || ')', '') AS bezeichnung, array_to_string(array_agg(DISTINCT k.schluesselgesamt), '#') AS schluesselgesamt"
-                    " FROM ax_lagebezeichnungkatalogeintrag k"
-                    " LEFT JOIN ax_lagebezeichnungmithausnummer m USING (land,regierungsbezirk,kreis,gemeinde,lage)"
-                    " LEFT JOIN ax_lagebezeichnungohnehausnummer o USING (land,regierungsbezirk,kreis,gemeinde,lage)"
-                    " LEFT OUTER JOIN ax_gemeinde g ON k.land=g.land AND k.regierungsbezirk=g.regierungsbezirk AND k.kreis=g.kreis AND k.gemeinde::int=g.gemeinde::int AND g.endet IS NULL"
+                    " FROM {0}.ax_lagebezeichnungkatalogeintrag k"
+                    " LEFT JOIN {0}.ax_lagebezeichnungmithausnummer m USING (land,regierungsbezirk,kreis,gemeinde,lage)"
+                    " LEFT JOIN {0}.ax_lagebezeichnungohnehausnummer o USING (land,regierungsbezirk,kreis,gemeinde,lage)"
+                    " LEFT OUTER JOIN {0}.ax_gemeinde g ON k.land=g.land AND k.regierungsbezirk=g.regierungsbezirk AND k.kreis=g.kreis AND k.gemeinde::int=g.gemeinde::int AND g.endet IS NULL"
                     " WHERE k.endet IS NULL AND ((m.gml_id IS NOT NULL AND m.endet IS NULL) OR (o.gml_id IS NOT NULL AND o.endet IS NULL))"
                     " GROUP BY k.bezeichnung, k.kennung, g.bezeichnung"
                     " UNION "
                     "SELECT DISTINCT unverschluesselt, ''"
-                    " FROM ax_lagebezeichnungmithausnummer"
+                    " FROM {0}.ax_lagebezeichnungmithausnummer"
                     " WHERE endet IS NULL"
                     " UNION "
                     "SELECT DISTINCT unverschluesselt, ''"
-                    " FROM ax_lagebezeichnungohnehausnummer"
+                    " FROM {0}.ax_lagebezeichnungohnehausnummer"
                     " WHERE endet IS NULL"
                     ") AS foo"
-                    " WHERE bezeichnung ILIKE {0}"
-                    " ORDER BY bezeichnung".format(quote(self.leStr.text().lower() + '%'))
+                    " WHERE bezeichnung ILIKE {1}"
+                    " ORDER BY bezeichnung".format(
+                        self.plugin.quotedschema(),
+                        quote(self.leStr.text().lower() + '%')
+                    )
                 ):
                     keys = keys.split("#")
                     if len(keys) > 1:
@@ -729,9 +735,9 @@ class ALKISSearch(QDialog, ALKISSearchBase):
 
         try:
             for i, in self.db.executeSql(
-                f"SELECT h.hausnummer FROM ax_lagebezeichnungmithausnummer h WHERE unverschluesselt={quote(self.cbxStrassen.currentText())} AND h.endet IS NULL ORDER BY NULLIF(regexp_replace(h.hausnummer, E'\\\\D', '', 'g'), '')::int"  # nosec: B608 # noqa: W504
+                f"SELECT h.hausnummer FROM {self.plugin.quotedschema()}.ax_lagebezeichnungmithausnummer h WHERE unverschluesselt={quote(self.cbxStrassen.currentText())} AND h.endet IS NULL ORDER BY NULLIF(regexp_replace(h.hausnummer, E'\\\\D', '', 'g'), '')::int"  # nosec: B608 # noqa: W504
                 if schluesselgesamt is None else
-                f"SELECT h.hausnummer FROM ax_lagebezeichnungmithausnummer h JOIN ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE h.endet IS NULL AND k.endet IS NULL AND k.schluesselgesamt={quote(schluesselgesamt)} ORDER BY NULLIF(regexp_replace(h.hausnummer, E'\\\\D', '', 'g'), '')::int".format()  # nosec: B608
+                f"SELECT h.hausnummer FROM {self.plugin.quotedschema()}.ax_lagebezeichnungmithausnummer h JOIN {self.plugin.quotedschema()}.ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE h.endet IS NULL AND k.endet IS NULL AND k.schluesselgesamt={quote(schluesselgesamt)} ORDER BY NULLIF(regexp_replace(h.hausnummer, E'\\\\D', '', 'g'), '')::int"  # nosec: B608
             ):
                 self.cbxHNR.addItem(i)
 
@@ -740,9 +746,9 @@ class ALKISSearch(QDialog, ALKISSearchBase):
 
         try:
             rows = self.db.executeSql(
-                f"SELECT 1 FROM ax_lagebezeichnungohnehausnummer h WHERE h.endet IS NULL AND h.unverschluesselt={quote(self.cbxStrassen.currentText())}"  # nosec: B608
+                f"SELECT 1 FROM {self.plugin.quotedschema()}.ax_lagebezeichnungohnehausnummer h WHERE h.endet IS NULL AND h.unverschluesselt={quote(self.cbxStrassen.currentText())}"  # nosec: B608
                 if schluesselgesamt is None else
-                f"SELECT 1 FROM ax_lagebezeichnungohnehausnummer h JOIN ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE h.endet IS NULL AND k.endet IS NULL AND k.schluesselgesamt={quote(schluesselgesamt)}"  # nosec: B608
+                f"SELECT 1 FROM {self.plugin.quotedschema()}.ax_lagebezeichnungohnehausnummer h JOIN {self.plugin.quotedschema()}.ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE h.endet IS NULL AND k.endet IS NULL AND k.schluesselgesamt={quote(schluesselgesamt)}"  # nosec: B608
             )
 
             if len(rows) > 0:
@@ -808,7 +814,7 @@ class ALKISSearch(QDialog, ALKISSearchBase):
                         text = "text=%s" % quote(text)
 
                     try:
-                        rows = self.db.executeSql(f"SELECT count(*),st_extent(coalesce(point,line)) FROM po_labels WHERE {text}")  # nosec: B608
+                        rows = self.db.executeSql(f"SELECT count(*),st_extent(coalesce(point,line)) FROM {self.plugin.quotedschema()}.po_labels WHERE {text}")  # nosec: B608
                         if len(rows) == 1 and rows[0][0] > 0:
                             self.lblResult.setText("{} Objekte gefunden".format(rows[0][0]))
                             self.plugin.zoomToExtent(rows[0][1], self.plugin.pointMarkerLayer.crs())
@@ -839,7 +845,7 @@ class ALKISSearch(QDialog, ALKISSearchBase):
                 flsnr += ("%" if n is None or n == "" else n)
 
                 # qDebug("flsnr:{}".format(flsnr))
-                fs = self.plugin.highlight(where="EXISTS (SELECT * FROM fs WHERE gml_id=fs_obj AND alb_key LIKE %s)" % quote(flsnr), zoomTo=True)  # nosec: B608
+                fs = self.plugin.highlight(where=f"EXISTS (SELECT * FROM {self.plugin.quotedschema()}.fs WHERE gml_id=fs_obj AND alb_key LIKE {quote(flsnr)})", zoomTo=True)  # nosec: B608
 
                 self.lblResult.setText("{} Flurstücke gefunden".format(len(fs)) if len(fs) > 0 else "Keine Flurstücke gefunden")
                 self.updateButtons(fs)
@@ -873,7 +879,7 @@ class ALKISSearch(QDialog, ALKISSearchBase):
                     m = re.search("^(.*)\\s+(\\d+[a-zA-Z]?)$", text)
                     if m:
                         strasse, ha = m.group(1), m.group(2)
-                        fs = self.plugin.highlight(where="EXISTS (SELECT * FROM ax_lagebezeichnungmithausnummer h LEFT OUTER JOIN ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE ARRAY[h.gml_id] <@ ax_flurstueck.weistauf AND (lower(k.bezeichnung) LIKE {0} OR lower(h.unverschluesselt) LIKE {0}) AND h.hausnummer={1})".format(quote(strasse.lower() + '%'), quote(ha.upper())), zoomTo=True)  # nosec: B608
+                        fs = self.plugin.highlight(where=f"EXISTS (SELECT * FROM {self.plugin.quotedschema()}.ax_lagebezeichnungmithausnummer h LEFT OUTER JOIN {self.plugin.quotedschema()}.ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE ARRAY[h.gml_id] <@ ax_flurstueck.weistauf AND (lower(k.bezeichnung) LIKE {0} OR lower(h.unverschluesselt) LIKE {quote(strasse.lower() + '%')}) AND h.hausnummer={quote(ha.upper())})", zoomTo=True)  # nosec: B608
                         if len(fs) > 0:
                             self.lblResult.setText("{} Flurstücke gefunden".format(len(fs)))
                         else:
@@ -887,21 +893,21 @@ class ALKISSearch(QDialog, ALKISSearchBase):
                     if self.cbxStrassen.itemData(self.cbxStrassen.currentIndex()) != "":
                         # geschlüsselt
                         if hnr in ["Ohne", "Alle"]:
-                            sql = "EXISTS (SELECT * FROM ax_lagebezeichnungohnehausnummer h JOIN ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE ARRAY[h.gml_id] <@ ax_flurstueck.zeigtauf AND k.schluesselgesamt={0})"
+                            sql = f"EXISTS (SELECT * FROM {self.plugin.quotedschema()}.ax_lagebezeichnungohnehausnummer h JOIN {self.plugin.quotedschema()}.ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE ARRAY[h.gml_id] <@ ax_flurstueck.zeigtauf AND k.schluesselgesamt={{0}})"  # nosec: B608
 
                             if hnr == "Alle":
-                                sql += " OR EXISTS (SELECT * FROM ax_lagebezeichnungmithausnummer h JOIN ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE ARRAY[h.gml_id] <@ ax_flurstueck.weistauf AND k.schluesselgesamt={0})"
+                                sql += f" OR EXISTS (SELECT * FROM {self.plugin.quotedschema()}.ax_lagebezeichnungmithausnummer h JOIN {self.plugin.quotedschema()}.ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE ARRAY[h.gml_id] <@ ax_flurstueck.weistauf AND k.schluesselgesamt={{0}})"  # nosec: B608
                         else:
-                            sql = "EXISTS (SELECT * FROM ax_lagebezeichnungmithausnummer h JOIN ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE ARRAY[h.gml_id] <@ ax_flurstueck.weistauf AND k.schluesselgesamt={0}{2})"
+                            sql = "EXISTS (SELECT * FROM {self.plugin.quotedschema()}.ax_lagebezeichnungmithausnummer h JOIN {self.plugin.quotedschema()}.ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE ARRAY[h.gml_id] <@ ax_flurstueck.weistauf AND k.schluesselgesamt={{0}}{{2}})"
                     else:
                         # unverschlüsselt
                         if hnr in ["Ohne", "Alle"]:
-                            sql = "EXISTS (SELECT * FROM ax_lagebezeichnungohnehausnummer h WHERE ARRAY[h.gml_id] <@ ax_flurstueck.zeigtauf AND unverschluesselt={1})"
+                            sql = f"EXISTS (SELECT * FROM {self.plugin.quotedschema()}.ax_lagebezeichnungohnehausnummer h WHERE ARRAY[h.gml_id] <@ ax_flurstueck.zeigtauf AND unverschluesselt={{1}})"  # nosec: B608
 
                             if hnr == "Alle":
-                                sql += " OR EXISTS (SELECT * FROM ax_lagebezeichnungmithausnummer h WHERE ARRAY[h.gml_id] <@ ax_flurstueck.weistauf AND unverschluesselt={1})"
+                                sql += f" OR EXISTS (SELECT * FROM {self.plugin.quotedschema()}.ax_lagebezeichnungmithausnummer h WHERE ARRAY[h.gml_id] <@ ax_flurstueck.weistauf AND unverschluesselt={{1}})"  # nosec: B608
                         else:
-                            sql = "EXISTS (SELECT * FROM ax_lagebezeichnungmithausnummer h WHERE ARRAY[h.gml_id] <@ ax_flurstueck.weistauf AND unverschluesselt={1}{2})"
+                            sql = f"EXISTS (SELECT * FROM {self.plugin.quotedschema()}.ax_lagebezeichnungmithausnummer h WHERE ARRAY[h.gml_id] <@ ax_flurstueck.weistauf AND unverschluesselt={{1}}{{2}})"  # nosec: B608
 
                     fs = self.plugin.highlight(
                         where=sql.format(
@@ -920,7 +926,7 @@ class ALKISSearch(QDialog, ALKISSearchBase):
                     where.append("lower(name1) LIKE " + quote('%' + e.lower() + '%'))
 
                 if where:
-                    fs = self.plugin.retrieve("gml_id IN (SELECT fs_obj FROM fs JOIN eignerart a ON fs.alb_key=a.flsnr JOIN eigner e ON a.bestdnr=e.bestdnr AND %s)" % " AND ".join(where))  # nosec: B608
+                    fs = self.plugin.retrieve(f"gml_id IN (SELECT fs_obj FROM {self.plugin.quotedschema()}.fs JOIN {self.plugin.quotedschema()}.eignerart a ON fs.alb_key=a.flsnr JOIN {self.plugin.quotedschema()}.eigner e ON a.bestdnr=e.bestdnr AND %s)" % " AND ".join(where))  # nosec: B608
                     if len(fs) == 0:
                         qDebug("Kein Flurstück gefunden")
                         self.updateButtons()
@@ -1051,11 +1057,13 @@ class ALKISOwnerInfo(QgsMapTool):
             ))
 
             if not self.plugin.logQuery("eigentuemerInfo", p, [i['flsnr'] for i in fs]):
-                QMessageBox.information(None, "Hinweis", "Flurstücke werden ohne Protokollierung nicht angezeigt.")
+                with OverrideCursor(Qt.CursorShape.ArrowCursor):
+                    QMessageBox.information(None, "Hinweis", "Flurstücke werden ohne Protokollierung nicht angezeigt.")
                 return
 
             if len(fs) == 0:
-                QMessageBox.information(None, "Hinweis", "Kein Flurstück gefunden.")
+                with OverrideCursor(Qt.CursorShape.ArrowCursor):
+                    QMessageBox.information(None, "Hinweis", "Kein Flurstück gefunden.")
                 return
 
             fs = self.plugin.highlight(fs=fs, zoomTo=False)
@@ -1086,13 +1094,13 @@ class ALKISOwnerInfo(QgsMapTool):
             qDebug("No database")
             return None
 
-        rows = db.executeSql("SELECT 1 FROM information_schema.columns WHERE table_schema={} AND table_name='eignerart' AND column_name='anteil'".format(quote(self.plugin.settings.schema)))  # nosec: B608
+        rows = db.executeSql(f"SELECT 1 FROM information_schema.columns WHERE table_schema={quote(self.plugin.settings.schema)} AND table_name='eignerart' AND column_name='anteil'")  # nosec: B608
         if len(rows) == 1:
             exists_ea_anteil = rows[0][0] == 1
         else:
             exists_ea_anteil = False
 
-        rows = db.executeSql("SELECT 1 FROM information_schema.columns WHERE table_schema={} AND table_name='ax_buchungsblattbezirk' AND column_name='gehoertzu_land'".format(quote(self.plugin.settings.schema)))  # nosec: B608
+        rows = db.executeSql(f"SELECT 1 FROM information_schema.columns WHERE table_schema={quote(self.plugin.settings.schema)} AND table_name='ax_buchungsblattbezirk' AND column_name='gehoertzu_land'")  # nosec: B608
         if len(rows) == 1:
             ghz = rows[0][0] == 1
         else:
@@ -1105,7 +1113,7 @@ class ALKISOwnerInfo(QgsMapTool):
                 "SELECT"  # nosec: B608
                 " ea.bvnr"
                 ",'' as pz"
-                ",(SELECT eignerart FROM eign_shl WHERE ea.b=b) as eignerart"
+                f",(SELECT eignerart FROM {self.plugin.quotedschema()}.eign_shl WHERE ea.b=b) as eignerart"
                 ",%s as anteil"
                 ",ea.ff_stand AS zhist"
                 ",b.bestdnr"
@@ -1115,16 +1123,16 @@ class ALKISOwnerInfo(QgsMapTool):
                 ",b.bestfl"
                 ",ea.auftlnr"
                 ",b.ff_stand AS bhist"
-                " FROM eignerart ea"
-                " JOIN bestand b ON ea.bestdnr = b.bestdnr"
+                f" FROM {self.plugin.quotedschema()}.eignerart ea"
+                f" JOIN {self.plugin.quotedschema()}.bestand b ON ea.bestdnr = b.bestdnr"
                 " WHERE ea.flsnr = '%s'"
                 " ORDER BY zhist,bhist,b") % (
                     "ea.anteil" if exists_ea_anteil else "''",
-                    "(SELECT d.bezeichnung FROM ax_buchungsblattbezirk bbb JOIN ax_dienststelle d ON bbb.gehoertzu_land||bbb.gehoertzu_stelle=d.schluesselgesamt AND d.stellenart='1000' WHERE b.gbbz=bbb.bezirk AND substr(b.bestdnr,1,2)=bbb.land LIMIT 1)" if ghz else "''",
+                    f"(SELECT d.bezeichnung FROM {self.plugin.quotedschema()}.ax_buchungsblattbezirk bbb JOIN {self.plugin.quotedschema()}.ax_dienststelle d ON bbb.gehoertzu_land||bbb.gehoertzu_stelle=d.schluesselgesamt AND d.stellenart='1000' WHERE b.gbbz=bbb.bezirk AND substr(b.bestdnr,1,2)=bbb.land LIMIT 1)" if ghz else "''",  # nosec: B608
                     flsnr)
             )
 
-            res = self.fetchall(db, "SELECT f.*,g.gemarkung FROM flurst f LEFT OUTER JOIN gema_shl g ON (f.gemashl=g.gemashl) WHERE f.flsnr='%s' AND f.ff_stand=0" % flsnr)  # nosec: B608
+            res = self.fetchall(db, f"SELECT f.*,g.gemarkung FROM {self.plugin.quotedschema()}.flurst f LEFT OUTER JOIN {self.plugin.quotedschema()}.gema_shl g ON (f.gemashl=g.gemashl) WHERE f.flsnr='%s' AND f.ff_stand=0" % flsnr)  # nosec: B608
             if len(res) == 1:
                 res = res[0]
             else:
@@ -1134,7 +1142,7 @@ class ALKISOwnerInfo(QgsMapTool):
             res['datum'] = QLocale.system().toString(QDate.currentDate(), "d. MMMM yyyy")
 
             try:
-                rows = db.executeSql("SELECT max(to_timestamp(datadate, 'YYYY-MM-DDTHH:MI:SSZ')) FROM alkis_importe")
+                rows = db.executeSql(f"SELECT max(to_timestamp(datadate, 'YYYY-MM-DDTHH:MI:SSZ')) FROM {self.plugin.quotedschema()}.alkis_importe")  # nosec: B608
                 if len(rows) == 1 and rows[0][0] is not None and rows[0][0] != NULL:
                     res['datum'] = 'Stand: ' + QLocale.system().toString(rows[0][0], "d. MMMM yyyy")
             except QgsProviderConnectionException:
@@ -1142,56 +1150,56 @@ class ALKISOwnerInfo(QgsMapTool):
 
             res['hist'] = 0
 
-            rows = db.executeSql("SELECT " + " AND ".join(["has_table_privilege('{}', 'SELECT')".format(x) for x in ['strassen', 'str_shl']]))
+            rows = db.executeSql("SELECT " + " AND ".join([f"has_table_privilege('{self.plugin.quotedschema()}.{x}', 'SELECT')" for x in ['strassen', 'str_shl']]))
             if len(rows) == 1 and rows[0][0]:
-                res['str'] = self.fetchall(db, "SELECT sstr.strname,str.hausnr FROM str_shl sstr JOIN strassen str ON str.strshl=sstr.strshl WHERE str.flsnr='%s' AND str.ff_stand=0 ORDER BY sstr.strname,coalesce(substring(str.hausnr FROM '^(\\d+)$')::integer, 0),str.hausnr" % flsnr)  # nosec: B608
+                res['str'] = self.fetchall(db, f"SELECT sstr.strname,str.hausnr FROM {self.plugin.quotedschema()}.str_shl sstr JOIN {self.plugin.quotedschema()}.strassen str ON str.strshl=sstr.strshl WHERE str.flsnr='{flsnr}' AND str.ff_stand=0 ORDER BY sstr.strname,coalesce(substring(str.hausnr FROM '^(\\d+)$')::integer, 0),str.hausnr")  # nosec: B608
 
-            rows = db.executeSql("SELECT " + " AND ".join(["has_table_privilege('{}', 'SELECT')".format(x) for x in ['nutz_21', 'nutz_shl']]))
+            rows = db.executeSql("SELECT " + " AND ".join([f"has_table_privilege('{self.plugin.quotedschema()}.{x}', 'SELECT')" for x in ['nutz_21', 'nutz_shl']]))
             if len(rows) == 1 and rows[0][0]:
-                res['nutz'] = self.fetchall(db, "SELECT n21.*, nu.nutzshl, nu.nutzung FROM nutz_21 n21, nutz_shl nu WHERE n21.flsnr='%s' AND n21.nutzsl=nu.nutzshl AND n21.ff_stand=0" % flsnr)  # nosec: B608
+                res['nutz'] = self.fetchall(db, f"SELECT n21.*, nu.nutzshl, nu.nutzung FROM {self.plugin.quotedschema()}.nutz_21 n21, {self.plugin.quotedschema()}.nutz_shl nu WHERE n21.flsnr='{flsnr}' AND n21.nutzsl=nu.nutzshl AND n21.ff_stand=0")  # nosec: B608
 
-            rows = db.executeSql("SELECT " + " AND ".join(["has_table_privilege('{}', 'SELECT')".format(x) for x in ['klas_3x', 'kls_shl']]))
+            rows = db.executeSql("SELECT " + " AND ".join([f"has_table_privilege('{self.plugin.quotedschema()}.{x}', 'SELECT')" for x in ['klas_3x', 'kls_shl']]))
             if len(rows) == 1 and rows[0][0]:
                 res['bewertung'] = self.fetchall(db, f"""\
 SELECT
   coalesce(k.beschreibung, '(' || klassifizierung || ')', '(Klassifizierung fehlt)') AS klf_text,
   st_area(st_intersection(a.wkb_geometry,b.wkb_geometry))::int AS fl
-FROM ax_flurstueck a
-JOIN ax_bewertung b ON st_relate(a.wkb_geometry, b.wkb_geometry, '2********')
-LEFT JOIN ax_klassifizierung_bewertung k ON wert=klassifizierung
-WHERE a.endet IS NULL AND b.endet IS NULL AND alkis_flsnr(a)='{flsnr}'
+FROM {self.plugin.quotedschema()}.ax_flurstueck a
+JOIN {self.plugin.quotedschema()}.ax_bewertung b ON st_relate(a.wkb_geometry, b.wkb_geometry, '2********')
+LEFT JOIN {self.plugin.quotedschema()}.ax_klassifizierung_bewertung k ON wert=klassifizierung
+WHERE a.endet IS NULL AND b.endet IS NULL AND {self.plugin.quotedschema()}.alkis_flsnr(a)='{flsnr}'
 """)  # nosec: B608
 
                 res['bodenschätzung'] = self.fetchall(db, f"""\
 SELECT
   array_to_string(
     ARRAY[
-      (SELECT beschreibung FROM ax_nutzungsart_bodenschaetzung WHERE wert=b.nutzungsart),
-      'Bodenart ' || (SELECT beschreibung FROM ax_bodenart_bodenschaetzung WHERE wert=b.bodenart),
-      (SELECT beschreibung FROM ax_bodenstufe WHERE wert=b.bodenstufe),
-      'Zustandsstufe '|| (SELECT beschreibung FROM ax_zustandsstufe WHERE wert=b.zustandsstufe),
-      'Entstehungsart(en) '|| (SELECT array_to_string(array_agg(beschreibung), ', ') FROM ax_entstehungsart WHERE wert=ANY(b.entstehungsart)),
-      (SELECT beschreibung FROM ax_klimastufe WHERE wert=klimastufe),
+      (SELECT beschreibung FROM {self.plugin.quotedschema()}.ax_nutzungsart_bodenschaetzung WHERE wert=b.nutzungsart),
+      'Bodenart ' || (SELECT beschreibung FROM {self.plugin.quotedschema()}.ax_bodenart_bodenschaetzung WHERE wert=b.bodenart),
+      (SELECT beschreibung FROM {self.plugin.quotedschema()}.ax_bodenstufe WHERE wert=b.bodenstufe),
+      'Zustandsstufe '|| (SELECT beschreibung FROM {self.plugin.quotedschema()}.ax_zustandsstufe WHERE wert=b.zustandsstufe),
+      'Entstehungsart(en) '|| (SELECT array_to_string(array_agg(beschreibung), ', ') FROM {self.plugin.quotedschema()}.ax_entstehungsart WHERE wert=ANY(b.entstehungsart)),
+      (SELECT beschreibung FROM {self.plugin.quotedschema()}.ax_klimastufe WHERE wert=klimastufe),
       CASE WHEN nutzungsart<3000 THEN 'Bodenzahl' ELSE 'Grünlandgrundzahl' END || ' ' || bodenzahlOderGruenlandgrundzahl,
       CASE WHEN nutzungsart<3000 THEN 'Ackerzahl' ELSE 'Grünlandzahl' END || ' ' || ackerzahlOderGruenlandzahl,
-      'sonstige Angaben ' || (SELECT array_to_string(array_agg(beschreibung), ', ') FROM ax_sonstigeangaben_bodenschaetzung WHERE wert=ANY(b.sonstigeangaben)),
-      'Ertragsmesszahl ' || alkis_toint(ackerzahlOderGruenlandzahl) * st_area(st_intersection(a.wkb_geometry,b.wkb_geometry))::int / 100
+      'sonstige Angaben ' || (SELECT array_to_string(array_agg(beschreibung), ', ') FROM {self.plugin.quotedschema()}.ax_sonstigeangaben_bodenschaetzung WHERE wert=ANY(b.sonstigeangaben)),
+      'Ertragsmesszahl ' || {self.plugin.quotedschema()}.alkis_toint(ackerzahlOderGruenlandzahl) * st_area(st_intersection(a.wkb_geometry,b.wkb_geometry))::int / 100
     ],
     ', '
   ) AS klf_text,
   st_area(st_intersection(a.wkb_geometry,b.wkb_geometry))::int AS fl
-FROM ax_flurstueck a
-JOIN ax_bodenschaetzung b ON st_relate(a.wkb_geometry, b.wkb_geometry, '2********')
-WHERE a.endet IS NULL AND b.endet IS NULL AND alkis_flsnr(a)='{flsnr}'
+FROM {self.plugin.quotedschema()}.ax_flurstueck a
+JOIN {self.plugin.quotedschema()}.ax_bodenschaetzung b ON st_relate(a.wkb_geometry, b.wkb_geometry, '2********')
+WHERE a.endet IS NULL AND b.endet IS NULL AND {self.plugin.quotedschema()}.alkis_flsnr(a)='{flsnr}'
 ORDER BY st_area(st_intersection(a.wkb_geometry,b.wkb_geometry))::int DESC
 """)  # nosec: B608
 
                 res['emz'] = self.fetchall(db, f"""\
 SELECT
-  sum((alkis_toint(ackerzahlOderGruenlandzahl) * st_area(st_intersection(a.wkb_geometry,b.wkb_geometry)) / 100)::int) AS emz
-FROM ax_flurstueck a
-JOIN ax_bodenschaetzung b ON st_relate(a.wkb_geometry, b.wkb_geometry, '2********')
-WHERE a.endet IS NULL AND b.endet IS NULL AND alkis_flsnr(a)='{flsnr}'
+  sum(({self.plugin.quotedschema()}.alkis_toint(ackerzahlOderGruenlandzahl) * st_area(st_intersection(a.wkb_geometry,b.wkb_geometry)) / 100)::int) AS emz
+FROM {self.plugin.quotedschema()}.ax_flurstueck a
+JOIN {self.plugin.quotedschema()}.ax_bodenschaetzung b ON st_relate(a.wkb_geometry, b.wkb_geometry, '2********')
+WHERE a.endet IS NULL AND b.endet IS NULL AND {self.plugin.quotedschema()}.alkis_flsnr(a)='{flsnr}'
 """)  # nosec: B608
                 if len(res['emz']) == 1:
                     res['emz'] = res['emz'][0]['emz']
@@ -1200,18 +1208,18 @@ WHERE a.endet IS NULL AND b.endet IS NULL AND alkis_flsnr(a)='{flsnr}'
                 else:
                     del res['emz']
 
-            rows = db.executeSql("SELECT " + " AND ".join(["has_table_privilege('{}', 'SELECT')".format(x) for x in ['ausfst', 'afst_shl']]))
+            rows = db.executeSql("SELECT " + " AND ".join([f"has_table_privilege('{self.plugin.quotedschema()}.{x}', 'SELECT')" for x in ['ausfst', 'afst_shl']]))
             if len(rows) == 1 and rows[0][0]:
-                res['afst'] = self.fetchall(db, "SELECT au.*, af.afst_txt FROM ausfst au,afst_shl af WHERE au.flsnr='%s' AND au.ausf_st=af.ausf_st AND au.ff_stand=0" % flsnr)  # nosec: B608
+                res['afst'] = self.fetchall(db, f"SELECT au.*, af.afst_txt FROM {self.plugin.quotedschema()}.ausfst au JOIN {self.plugin.quotedschema()}.afst_shl af USING (ausf_st) WHERE au.flsnr='{flsnr}' AND au.ff_stand=0")  # nosec: B608
 
-            rows = db.executeSql("SELECT " + " AND ".join(["has_table_privilege('{}', 'SELECT')".format(x) for x in ['bestand', 'eignerart', 'eign_shl']]))
+            rows = db.executeSql("SELECT " + " AND ".join([f"has_table_privilege('{self.plugin.quotedschema()}.{x}', 'SELECT')" for x in ['bestand', 'eignerart', 'eign_shl']]))
             if len(rows) == 1 and rows[0][0]:
                 res['best'] = best
 
-                rows = db.executeSql("SELECT has_table_privilege('eigner', 'SELECT')")
+                rows = db.executeSql(f"SELECT has_table_privilege('{self.plugin.quotedschema()}.eigner', 'SELECT')")
                 if len(rows) == 1 and rows[0][0]:
                     for b in res['best']:
-                        b['bse'] = self.fetchall(db, "SELECT * FROM eigner WHERE bestdnr='%s' AND ff_stand=0 ORDER BY coalesce(namensnr,'0')" % b['bestdnr'])  # nosec: B608
+                        b['bse'] = self.fetchall(db, f"SELECT * FROM {self.plugin.quotedschema()}.eigner WHERE bestdnr='%s' AND ff_stand=0 ORDER BY coalesce(namensnr,'0')" % b['bestdnr'])  # nosec: B608
 
 #                        for k,v in res.iteritems():
 #                                qDebug( "%s:%s\n" % ( k, unicode(v) ) )
@@ -1468,7 +1476,7 @@ th { text-align:left;}
             qDebug("keine Datenbankverbindung")
             return None
 
-        res = self.fetchall(db, "SELECT alb_key FROM fs WHERE fs_obj={}".format(quote(gml_id)))  # nosec: B608
+        res = self.fetchall(db, f"SELECT alb_key FROM {self.plugin.quotedschema()}.fs WHERE fs_obj={quote(gml_id)}")  # nosec: B608
         if len(res) != 1:
             qDebug("Kein eindeutiges Flurstück gefunden")
             return None

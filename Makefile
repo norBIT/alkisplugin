@@ -20,5 +20,7 @@ check:
 release: check
 	@perl mkxml.pl -r
 	vim +/changelog= -c "set list" metadata.txt
+	@git add metadata.txt && git commit --amend && git tag -m $$(sed -ne "s/^version=//p" metadata.txt) $$(sed -ne "s/^version=//p" metadata.txt)
+	@grep "^version=" metadata.txt
 
 .PHONY: check upload release

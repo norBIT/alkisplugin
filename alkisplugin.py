@@ -1227,20 +1227,14 @@ class alkisplugin(QObject):
             maxStrichstaerke = None
 
             for abschluss, scheitel, strichstaerke, laenge, einzug, abstaende, r, g, b in db.executeSql(
-                (
-                    "SELECT abschluss,scheitel,coalesce(strichstaerke/100,0),coalesce(laenge/100,0),coalesce(einzug/100,0),abstand,r,g,b"  # nosec: B608
-                    " FROM alkis_linien ln"
-                    " LEFT OUTER JOIN alkis_linie l ON ln.signaturnummer=l.signaturnummer{0}"
-                    " LEFT OUTER JOIN alkis_stricharten_i ON l.strichart=alkis_stricharten_i.stricharten"
-                    " LEFT OUTER JOIN alkis_strichart ON alkis_stricharten_i.strichart=alkis_strichart.id"
-                    " LEFT OUTER JOIN alkis_farben ON {1}.farbe=alkis_farben.id"
-                    " WHERE ln.signaturnummer='{2}'{3}"
-                ).format(
-                    "" if kat < 0 else " AND l.katalog=%d" % kat,
-                    "ln" if kat < 0 else "l",
-                    sn,
-                    "" if kat < 0 else " AND ln.katalog=%d" % kat
-                )
+                "SELECT abschluss,scheitel,coalesce(strichstaerke/100,0),coalesce(laenge/100,0),coalesce(einzug/100,0),abstand,r,g,b"  # nosec: B608
+                f" FROM {self.quotedschema()}.alkis_linien ln"
+                f" LEFT OUTER JOIN {self.quotedschema()}.alkis_linie l ON ln.signaturnummer=l.signaturnummer" + ("" if kat < 0 else f" AND l.katalog={kat}") +
+                f" LEFT OUTER JOIN {self.quotedschema()}.alkis_stricharten_i ON l.strichart=alkis_stricharten_i.stricharten"
+                f" LEFT OUTER JOIN {self.quotedschema()}.alkis_strichart ON alkis_stricharten_i.strichart=alkis_strichart.id"
+                f" LEFT OUTER JOIN {self.quotedschema()}.alkis_farben ON " + ("ln" if kat < 0 else "l") + ".farbe=alkis_farben.id"
+                f" WHERE ln.signaturnummer='{sn}'" +
+                ("" if kat < 0 else f" AND ln.katalog={kat}")
             ):
                 c = QColor(r, g, b)
 
@@ -1389,7 +1383,7 @@ class alkisplugin(QObject):
 
         if self.epsg > 100000:
             try:
-                rows = db.executeSql("SELECT proj4text FROM spatial_ref_sys WHERE srid=%d" % self.epsg)  # nosec: B608
+                rows = db.executeSql(f"SELECT proj4text FROM spatial_ref_sys WHERE srid={self.epsg}")  # nosec: B608
                 if len(rows) == 1:
                     crs = QgsCoordinateReferenceSystem()
                     crs.createFromProj4(rows[0][0])
@@ -1456,18 +1450,12 @@ class alkisplugin(QObject):
 
                     n = 0
                     for sn, c0, c1, c2 in db.executeSql(
-                        (
-                            "SELECT signaturnummer,r,g,b"  # nosec: B608
-                            " FROM alkis_flaechen"
-                            " JOIN alkis_farben ON alkis_flaechen.farbe=alkis_farben.id"
-                            " WHERE EXISTS ("
-                            "SELECT * FROM po_polygons WHERE {0} AND po_polygons.sn_flaeche=alkis_flaechen.signaturnummer"
-                            "){1}"
-                            " ORDER BY darstellungsprioritaet DESC"
-                        ).format(
-                            where,
-                            "" if katalog < 0 else " AND alkis_flaechen.katalog=%d" % katalog
-                        )
+                        "SELECT signaturnummer,r,g,b"  # nosec: B608
+                        f" FROM {self.quotedschema()}.alkis_flaechen"
+                        f" JOIN {self.quotedschema()}.alkis_farben ON alkis_flaechen.farbe=alkis_farben.id"
+                        f" WHERE EXISTS (SELECT * FROM {self.quotedschema()}.po_polygons WHERE {where} AND po_polygons.sn_flaeche=alkis_flaechen.signaturnummer)" +
+                        ("" if katalog < 0 else f" AND alkis_flaechen.katalog={katalog}") +
+                        " ORDER BY darstellungsprioritaet DESC"
                     ):
                         sym = QgsFillSymbol()
                         sym.setColor(QColor(c0, c1, c2))
@@ -1510,14 +1498,12 @@ class alkisplugin(QObject):
                         (
                             "SELECT"  # nosec: B608
                             " signaturnummer"
-                            " FROM alkis_linien"
+                            f" FROM {self.quotedschema()}.alkis_linien"
                             " WHERE EXISTS ("
-                            "SELECT * FROM po_polygons WHERE {0} AND po_polygons.sn_randlinie=alkis_linien.signaturnummer"
-                            "){1}"
+                            f"SELECT * FROM {self.quotedschema()}.po_polygons WHERE {where} AND po_polygons.sn_randlinie=alkis_linien.signaturnummer"
+                            ")" +
+                            ("" if katalog < 0 else f" AND alkis_linien.katalog={katalog}") +
                             " ORDER BY darstellungsprioritaet"
-                        ).format(
-                            where,
-                            "" if katalog < 0 else " AND alkis_linien.katalog=%d" % katalog,
                         )
                     ):
                         sym = QgsFillSymbol()
@@ -1555,17 +1541,13 @@ class alkisplugin(QObject):
 
                     n = 0
                     for sn, in db.executeSql(
-                        (
-                            "SELECT signaturnummer"  # nosec: B608
-                            " FROM alkis_linien"
-                            " WHERE EXISTS ("
-                            "SELECT * FROM po_lines WHERE {0} AND po_lines.signaturnummer=alkis_linien.signaturnummer"
-                            "){1}"
-                            " ORDER BY darstellungsprioritaet ASC"
-                        ).format(
-                            where,
-                            "" if katalog < 0 else " AND alkis_linien.katalog=%d" % katalog,
-                        )
+                        "SELECT signaturnummer"  # nosec: B608
+                        f" FROM {self.quotedschema()}.alkis_linien"
+                        " WHERE EXISTS ("
+                        f"SELECT * FROM {self.quotedschema()}.po_lines WHERE {where} AND po_lines.signaturnummer=alkis_linien.signaturnummer"
+                        ")" +
+                        ("" if katalog < 0 else f" AND alkis_linien.katalog={katalog}") +
+                        " ORDER BY darstellungsprioritaet ASC"
                     ):
                         sym = QgsLineSymbol()
                         if self.setStricharten(db, sym, katalog, sn, False):
@@ -1605,11 +1587,11 @@ class alkisplugin(QObject):
                     r.deleteAllCategories()
 
                     n = 0
-                    for sn, in db.executeSql(f"SELECT DISTINCT signaturnummer FROM po_points WHERE {where}"):  # nosec: B608
+                    for sn, in db.executeSql(f"SELECT DISTINCT signaturnummer FROM {self.quotedschema()}.po_points WHERE {where}"):  # nosec: B608
                         svg = os.path.abspath(os.path.join(BASEDIR, "svg", "alkis%s_%d.svg" % (sn, kat)))
 
                         x, y, w = 0, 0, 1
-                        bounds = db.executeSql("SELECT x0,y0,x1,y1 FROM alkis_punkte WHERE katalog=%d AND signaturnummer='%s'" % (kat, sn))  # nosec: B608
+                        bounds = db.executeSql(f"SELECT x0,y0,x1,y1 FROM {self.quotedschema()}.alkis_punkte WHERE katalog={kat} AND signaturnummer='{sn}'")  # nosec: B608
                         if len(bounds) == 1:
                             x = (bounds[0][0] + bounds[0][2]) / 2
                             y = (bounds[0][1] + bounds[0][3]) / 2
@@ -1676,7 +1658,7 @@ class alkisplugin(QObject):
                     geomtype = "MULTIPOINT" if i == 0 else "MULTILINESTRING"
 
                     try:
-                        rows = db.executeSql("SELECT count(*) FROM po_labels WHERE %s AND NOT %s IS NULL" % (where, geom))  # nosec: B608
+                        rows = db.executeSql(f"SELECT count(*) FROM {self.quotedschema()}.po_labels WHERE {where} AND NOT {geom} IS NULL")  # nosec: B608
 
                         self.progress(iThema, "Beschriftungen (%d)" % (i + 1))
 
@@ -1970,18 +1952,6 @@ class alkisplugin(QObject):
         try:
             db = md.createConnection(conninfo, {})
 
-            db.executeSql(f"SELECT set_config('search_path', {self.quotedvalue(schema)} || ',' ||current_setting('search_path'), false)")
-
-            rows = db.executeSql("SELECT current_schema()")
-            if len(rows) < 1:
-                QMessageBox.warning(None, "ALKIS", f"Fehler: Aktiviertes Schema {schema} konnte nicht abgefragt werden!")
-            elif rows[0][0] != schema:
-                QMessageBox.warning(None, "ALKIS", f"Fehler: Schema {schema} wurde nicht aktiviert [noch aktiv: {rows[0][0]}]")
-
-            rows = db.executeSql("SELECT " + " AND ".join(["has_table_privilege('{}', 'SELECT')".format(x) for x in ['gema_shl', 'eignerart', 'bestand', 'flurst']]))
-            buchZugriff = len(rows) == 1 and rows[0][0]
-            self.queryOwnerAction.setVisible(buchZugriff)
-
             rows = db.executeSql(f"SELECT find_srid({self.quotedvalue(schema)}::text,'ax_flurstueck'::text,'wkb_geometry'::text)")
             if len(rows) == 0:
                 QMessageBox.warning(None, "ALKIS", f"Fehler: Keine Daten im Schema {schema} gefunden!")
@@ -1991,6 +1961,10 @@ class alkisplugin(QObject):
             self.schema = schema
             self.db = db
             self.conninfo = conninfo0
+
+            rows = db.executeSql("SELECT " + " AND ".join([f"has_table_privilege('{self.quotedschema()}.{x}', 'SELECT')" for x in ['gema_shl', 'eignerart', 'bestand', 'flurst']]))
+            buchZugriff = len(rows) == 1 and rows[0][0]
+            self.queryOwnerAction.setVisible(buchZugriff)
 
             return (self.db, self.conninfo)
         except QgsProviderConnectionException as e:
@@ -2064,10 +2038,10 @@ class alkisplugin(QObject):
             for gmlid, flsnr in db.executeSql(
                 "SELECT "  # nosec: B608
                 "gml_id"
-                ",alkis_flsnr(ax_flurstueck)"
-                " FROM ax_flurstueck"
+                f",{self.quotedschema()}.alkis_flsnr(ax_flurstueck)"
+                f" FROM {self.quotedschema()}.ax_flurstueck"
                 " WHERE endet IS NULL"
-                " AND (%s)" % " AND ".join(where)
+                " AND (" + ' AND '.join(where) + ")"
             ):
                 fs.append({'gmlid': gmlid, 'flsnr': flsnr})
 
@@ -2111,7 +2085,7 @@ class alkisplugin(QObject):
 
         if zoomTo:
             try:
-                rows = db.executeSql("SELECT st_extent(wkb_geometry),count(*) FROM ax_flurstueck WHERE gml_id IN ('" + "','".join(gmlids) + "')")  # nosec: B608
+                rows = db.executeSql(f"SELECT st_extent(wkb_geometry),count(*) FROM {self.quotedschema()}.ax_flurstueck WHERE gml_id IN ('" + "','".join(gmlids) + "')")  # nosec: B608
                 if len(rows) == 1 and rows[0][1] > 0:
                     self.zoomToExtent(rows[0][0], self.areaMarkerLayer.crs())
             except QgsProviderConnectionException:
@@ -2279,13 +2253,13 @@ class alkisplugin(QObject):
             return
 
         try:
-            rows = db.executeSql("SELECT has_table_privilege(current_user, 'postnas_search_logging', 'INSERT')")
+            rows = db.executeSql(f"SELECT has_table_privilege(current_user, '{self.quotedschema()}.postnas_search_logging', 'INSERT')")
             if len(rows) < 1 or not rows[0][0]:
                 qDebug("Einfügerecht zur Protokollierung fehlt.")
                 return True
         except QgsProviderConnectionException:
             try:
-                db.executeSql("CREATE TABLE postnas_search_logging(datum timestamp without time zone NOT NULL, username text NOT NULL, requestType text, search text, result text[])")
+                db.executeSql(f"CREATE TABLE {self.quotedschema()}.postnas_search_logging(datum timestamp without time zone NOT NULL, username text NOT NULL, requestType text, search text, result text[])")
                 qDebug("Protokolltabelle angelegt.")
             except QgsProviderConnectionException:
                 qDebug("Protokolltabelle konnte nicht angelegt werden.")
@@ -2303,7 +2277,8 @@ class alkisplugin(QObject):
                     self.az = az
 
                     db.executeSql(
-                        "INSERT INTO postnas_search_logging(datum, username, requestType, search, result, aktenzeichen) VALUES (now(),{},{},{},{},{})".format(  # nosec: B608
+                        "INSERT INTO {}.postnas_search_logging(datum, username, requestType, search, result, aktenzeichen) VALUES (now(),{},{},{},{},{})".format(  # nosec: B608
+                            self.quotedschema(),
                             self.quotedvalue(USERNAME),
                             self.quotedvalue(requestType),
                             self.quotedvalue(search),
@@ -2313,7 +2288,8 @@ class alkisplugin(QObject):
                     )
             else:
                 db.executeSql(
-                    "INSERT INTO postnas_search_logging(datum, username, requestType, search, result) VALUES (now(),{},{},{},{})".format(  # nosec: B608
+                    "INSERT INTO {}.postnas_search_logging(datum, username, requestType, search, result) VALUES (now(),{},{},{},{})".format(  # nosec: B608
+                        self.quotedschema(),
                         self.quotedvalue(USERNAME),
                         self.quotedvalue(requestType),
                         self.quotedvalue(search),
