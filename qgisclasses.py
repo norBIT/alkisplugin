@@ -898,7 +898,7 @@ class ALKISSearch(QDialog, ALKISSearchBase):
                             if hnr == "Alle":
                                 sql += f" OR EXISTS (SELECT * FROM {self.plugin.quotedschema()}.ax_lagebezeichnungmithausnummer h JOIN {self.plugin.quotedschema()}.ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE ARRAY[h.gml_id] <@ ax_flurstueck.weistauf AND k.schluesselgesamt={{0}})"  # nosec: B608
                         else:
-                            sql = "EXISTS (SELECT * FROM {self.plugin.quotedschema()}.ax_lagebezeichnungmithausnummer h JOIN {self.plugin.quotedschema()}.ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE ARRAY[h.gml_id] <@ ax_flurstueck.weistauf AND k.schluesselgesamt={{0}}{{2}})"
+                            sql = f"EXISTS (SELECT * FROM {self.plugin.quotedschema()}.ax_lagebezeichnungmithausnummer h JOIN {self.plugin.quotedschema()}.ax_lagebezeichnungkatalogeintrag k USING (land,regierungsbezirk,kreis,gemeinde,lage) WHERE ARRAY[h.gml_id] <@ ax_flurstueck.weistauf AND k.schluesselgesamt={{0}}{{2}})"  # nosec: B608
                     else:
                         # unverschlüsselt
                         if hnr in ["Ohne", "Alle"]:
